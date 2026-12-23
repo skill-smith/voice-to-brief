@@ -5,7 +5,7 @@ An agent skill that turns a rough spoken or typed request into one prompt you ca
 You say "Keep the walk, uh, change the cup, actually just the bowl underneath. Show me one frame first." over a storyboard. You get:
 
 ```
-Preview one frame from the existing storyboard. Replace only the bowl beneath the cup. Preserve the cup and the walking sequence.
+Change only the bowl beneath the cup in the existing storyboard. Keep the cup and the walking sequence. Show one frame first, then stop.
 ```
 
 with one line under it: `Applied: "change the cup" became "only the bowl beneath the cup"`.
@@ -21,13 +21,23 @@ with one line under it: `Applied: "change the cup" became "only the bowl beneath
 
 ## The check script
 
-`scripts/brief_check.py` compares the brief against what was said (and the context, if any). It fails when an exact value or a "keep" item is dropped, a correction leaves no trace, a value you took back comes back, or the brief contains a specific value nobody said or showed. Standard library only, no model, no network.
+`scripts/brief_check.py` compares the brief against what was said (and the context, if any). It fails when:
+
+- an exact value or a name is dropped ("Priya" became "the team")
+- a number changes its unit ("5 min" became "5 hours") or moves to another subject (hero 5s and gallery 15s swapped)
+- a "don't" becomes a "do", or the reverse ("don't delete the old logs" became "delete the old logs")
+- something you said to keep is dropped, or is named only next to a verb that changes it ("keep the walk" became "replace the walk")
+- steps you put in order ("first ... then ...") come out in another order, or a "first" is dropped
+- a correction leaves no trace, or a value you took back comes back
+- the brief contains a specific value nobody said or showed, or an action that only the screen text asked for
+
+Spoken numbers count as numbers, so "two hundred" rewritten as "200" passes. "Rather large" and "sorry for the audio" are not read as corrections. Standard library only, no model, no network.
 
     python scripts/brief_check.py --said said.txt --brief brief.txt [--context context.txt]
 
 Exit code 0 pass, 10 failures found, 1 usage error.
 
-Tests: `python -m unittest evals/test_brief_check.py` runs the eight reference briefs in `evals/cases.jsonl` (all must pass) and eleven broken briefs (each must fail with the named finding).
+Tests: `python -m unittest evals/test_brief_check.py` runs the 15 reference briefs in `evals/cases.jsonl` (all must pass) and 24 broken briefs (each must fail with the named finding). Eight of the broken briefs are cases the #skill-requests reviewers found 0.1.0 letting through, and three of the reference briefs are faithful rewrites it wrongly failed.
 
 ## Comparing with and without context
 
@@ -41,7 +51,7 @@ Python 3.8 or later for the check script.
 
 ## Status
 
-0.1.0. The check script and its tests ran. The trigger cases in `evals/test-cases.md` were routed by hand from the descriptions, not run live. The three-way context test has not been run.
+0.2.0. The check script and its tests ran. The trigger cases in `evals/test-cases.md` were routed by hand from the descriptions, not run live. The three-way context test has not been run.
 
 ## License
 

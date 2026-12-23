@@ -27,4 +27,5 @@ Status: **dry run 2026-12-23, by hand.** Each message was routed from the descri
 
 - `check-skill-overlap` (`overlap.py check -`, all 8 sources ok): `new`, closest prompts-to-skill 0.135. A second wording ("clean up dictation and rewrite a messy request into a clear prompt") returned `new` with deeper-not-bigger 0.235 and insights-to-prompts 0.227, so both got a "Not for" line.
 - tune-skill `check_skill.py` (pinned afef3e4): 0 fail, 1 warn (description 954 characters).
-- `python -m unittest evals/test_brief_check.py`: 3 tests, 8 reference briefs pass, 11 broken briefs each fail with the expected finding.
+- `python -m unittest evals/test_brief_check.py` (0.2.0): 3 tests, 15 reference briefs pass, 24 broken briefs each fail with the expected finding. 0.1.0 had 8 and 11; the new ones come from the #skill-requests review (see CHANGELOG).
+- The five meaning changes Jarvis reported passing 0.1.0 (keep the walk became replace the walk, don't delete became delete, 5 min became 5 hours, Priya became the team, swapped steps) were re-run on 0.2.0 in his wording: all five fail. His two false failures ("two hundred" as 200, "rather large") now pass.
