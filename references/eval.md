@@ -27,14 +27,14 @@ Use real requests where you can, recorded or typed, with corrections in them. Te
 - an ordered request with a stop point
 - one typed request
 
-`evals/cases.jsonl` holds eight such cases with reference briefs. Each line has `id`, `input` (spoken or typed), `destination`, `said`, `context` and `brief`.
+`evals/cases.jsonl` holds 15 such cases with reference briefs. Each line has `id`, `input` (spoken or typed), `destination`, `said`, `context` and `brief`.
 
 ## Score sheet, per brief
 
 | Measure | How to score | Automated? |
 | --- | --- | --- |
-| Missed constraints | count of exact values and "keep" items from what was said that the brief drops | `brief_check.py`: `missing`, `protected_missing` |
-| Invented details | count of specifics in the brief that were never said or shown | `brief_check.py`: `invented` (exact values only; invented adjectives and requirements need a reader) |
+| Missed constraints | count of exact values, names and "keep" items from what was said that the brief drops or changes | `brief_check.py`: `missing`, `protected_missing`, `protected_changed`, `unit_changed`, `value_moved`, `negation_flipped`, `order_changed`, `stop_point_dropped` |
+| Invented details | count of specifics in the brief that were never said or shown | `brief_check.py`: `invented`, `context_action` (exact values and actions only; invented adjectives and requirements need a reader) |
 | Corrections handled | handled / total | `brief_check.py`: `correction_dropped`, `superseded_used` |
 | Edits before use | 0 none, 1 wording only, 2 a meaning change | a reader |
 | Quiet change | yes/no: the brief reads well but asks for something different | a reader; flag every yes with one line on what changed |
