@@ -4,11 +4,12 @@ Open this when a correction, a "this" or a missing detail could be read more tha
 
 ## How far a correction reaches
 
-A correction replaces the nearest earlier item of the same kind, and nothing else.
+A correction applies to the earlier item it identifies, even if it is not the nearest. If the target is implicit, prefer the nearest plausible item of the same kind only when the context supports it. Leave unrelated parts in force; if the target is ambiguous and the choice changes the result, ask.
 
 | Said | Item replaced | Final request |
 | --- | --- | --- |
 | "Make it blue, actually red" | value (colour) | make it red |
+| "Make the button blue and the banner green. Actually, make the button red." | button colour | button red; banner green |
 | "Change the cup, actually just the bowl underneath" | target narrowed | change only the bowl; the cup is preserved |
 | "Send it to Sam, no wait, to Priya" | recipient | send to Priya, not Sam |
 | "After 5 min, no wait it's 15 min" | value | 15 minutes |
