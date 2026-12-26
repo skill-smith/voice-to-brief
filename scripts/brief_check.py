@@ -29,6 +29,8 @@ Failures (each blocks the brief until fixed):
 Notes (worth a look, never block):
   superseded_words    words from a taken-back part are still in the brief; fine when the brief
                       preserves them on purpose ("Keep the cup"), wrong when it acts on them
+  name_respelled      a name was changed to a close spelling that is in SAID or CONTEXT, as when
+                      speech recognition wrote "Cloud" for "Claude"
   unit_dropped        a number kept its value but lost its unit
   possible_new_name   a capitalised name in the brief appears nowhere in SAID or CONTEXT
   expansion           the brief is much longer than what was said, a sign polish added scope
@@ -37,6 +39,7 @@ Spoken numbers count as numbers: "two hundred" and "200" are the same value.
 Deterministic, standard library only, no model and no network.
 """
 import argparse
+import difflib
 import json
 import re
 import sys
@@ -119,35 +122,50 @@ EXACT_PATTERNS = [
     ("number", re.compile(r"(?<![\w.])(\d+(?:[.,:]\d+)*)(?:" + UNIT_RE + r")?(?![\w%])", re.I)),
 ]
 
+CONDITION = re.compile(r"^(?:and\s+|but\s+)?(?:if|when|once|unless|in case)\b", re.I)
+LIST_NUMBER = re.compile(r"^\s*\d+[.)]\s+", re.M)
 QUOTED = re.compile(r"[\"“][^\"”]{0,200}[\"”]")
 
-ORDER_RE = re.compile(r"\b(first|then|after that|afterwards|next|finally)\b", re.I)
+# A clause that opens with one of these follows the step before it.
+THEN_RE = re.compile(r"^(?:and\s+|but\s+)?(?:only\s+)?(?:then|after that|afterwards|next|finally)\b", re.I)
 
 
 # ---------- text helpers ----------
 
 NUMW = "|".join(sorted(list(SMALL) + list(SCALE), key=len, reverse=True))
+HALF = re.compile(r"\bhalf an? (?=" + UNIT_RE + r"\b)", re.I)
 NUM_RUN = re.compile(r"\b(?:" + NUMW + r")(?:(?:\s+and\s+|[\s-]+)(?:" + NUMW + r"))*\b", re.I)
 
 
 def spoken_numbers(text):
-    """Rewrite runs of number words as digits: "two hundred" -> "200". A lone "one" stays a
-    word, because "one frame" is as often "a frame" as a count."""
+    """Rewrite runs of number words as digits: "two hundred" -> "200". Words that cannot be one
+    number are said in parts, as times and prices are: "nine forty five" -> "9:45", "forty nine
+    ninety" -> "49:90". A lone "one" stays a word, because "one frame" is as often "a frame" as
+    a count."""
     def value(m):
         ws = [w for w in re.split(r"[\s-]+", m.group(0).lower()) if w and w != "and"]
         if ws == ["one"] or (len(ws) == 1 and ws[0] in SCALE):
             return m.group(0)
-        total, cur = 0, 0
+        parts, total, cur, room = [], 0, 0, None
         for w in ws:
             if w in SMALL:
+                # a unit fits after a tens word, anything fits after a scale word
+                if room is not None and SMALL[w] >= room:
+                    parts.append(total + cur)
+                    total, cur = 0, 0
                 cur += SMALL[w]
+                room = 10 if SMALL[w] >= 20 else 0
             elif w == "hundred":
-                cur = max(cur, 1) * 100
+                cur, room = max(cur, 1) * 100, 100
             else:
-                total += max(cur, 1) * SCALE[w]
-                cur = 0
-        return str(total + cur)
-    return NUM_RUN.sub(value, text)
+                total, cur, room = total + max(cur, 1) * SCALE[w], 0, 1000
+        parts.append(total + cur)
+        if len(parts) == 2 and parts[0] in (19, 20) and 10 <= parts[1] < 100:
+            return f"{parts[0]}{parts[1]}"               # a year: "twenty twenty six"
+        if len(parts) == 2 and 10 <= parts[1] < 100:
+            return f"{parts[0]}:{parts[1]}"
+        return " ".join(map(str, parts))
+    return NUM_RUN.sub(value, HALF.sub("0.5 ", text))
 
 
 def tokens(text):
@@ -179,12 +197,18 @@ def subject_stems(text):
             if w not in STOP and w not in UNIT_WORDS and len(w) > 2 and w not in ACTIONS}
 
 
+# "don't reformat it": whatever verb follows is an action, on the list or not. These are not.
+NOT_ACTIONS = {"want", "need", "think", "know", "see", "look", "worry", "forget", "mind", "care", "like", "matter"}
+COMMAND = re.compile(r"(?:^|[.!?,;:\n]\s*|\b(?:and|then|please|to)\s+)(?:(?:and|then|please)\s+)*([a-z]{3,})", re.I)
+NEGATED_VERB = re.compile(r"\b(?:don't|dont|do not|never)\s+(?:ever\s+|just\s+)?([a-z]{3,})", re.I)
+
 ACTION_STEMS = {stem(a): a for a in ACTIONS}
 CHANGE_STEMS = {stem(a) for a in CHANGE_VERBS}
 
 
 def norm_num(tok):
-    return tok.lower().rstrip(".").replace(",", "")
+    """9:45 and 9.45 are one value however they were written, and so are 10 and 10:00."""
+    return re.sub(r"\.00$", "", tok.lower().rstrip(".").replace(",", "").replace(":", "."))
 
 
 def unit_of(u):
@@ -251,6 +275,16 @@ def present(tok, text):
     return re.search(r"(?<![\w/.-])" + re.escape(val) + r"(?![\w/-])", low) is not None
 
 
+def respelled(name, brief, source):
+    """The brief's spelling of a name that speech recognition got wrong ("Cloud" for "Claude"),
+    only when that spelling is itself in the request or on screen."""
+    known = {w for w in re.findall(r"[a-z][a-z']{3,}", source.lower()) if w != name and w[0] == name[0]}
+    for w in sorted(known & set(re.findall(r"[a-z][a-z']{3,}", brief.lower()))):
+        if name in w or difflib.SequenceMatcher(None, name, w).ratio() >= 0.7:
+            return w
+    return None
+
+
 def clauses(text):
     """Split into clauses on sentence ends, commas, semicolons and dashes; keep order."""
     parts = re.split(r"(?<=[.!?;])\s+|,\s*|\s+[-–—]\s+|\n+", text)
@@ -265,17 +299,34 @@ def segments(text):
     return out
 
 
-def polarity_hits(text):
-    """{action stem: set of polarities} for action verbs in text. '-' means negated."""
+def negated_verbs(text):
+    return {stem(v): v.lower() for v in NEGATED_VERB.findall(text)
+            if v.lower() not in STOP and v.lower() not in NOT_ACTIONS}
+
+
+PROHIBITION = re.compile(r"\b(?:don't|dont|do not|never)\s(?:(?!\b(?:but|then)\b)[^.;!?\n])*", re.I)
+
+
+def spread_prohibitions(text):
+    """"don't publish, send or delete it" forbids all three: say so before each verb."""
+    def spread(m):
+        span = re.sub(r",\s*(?=([a-z]+)(?:,|\s+(?:or|nor)\b))", lambda v: ", do not " if stem(v.group(1)) in ACTION_STEMS else v.group(0), m.group(0), flags=re.I)
+        return re.sub(r"\b(?:or|nor)\s+(?=([a-z]+))", lambda v: ", do not " if stem(v.group(1)) in ACTION_STEMS else v.group(0), span, flags=re.I)
+    return PROHIBITION.sub(spread, text)
+
+
+def polarity_hits(text, also=()):
+    """{action stem: set of polarities} for action verbs in text, and for any stem in `also`.
+    '-' means negated."""
     hits = {}
-    for c in clauses(text):
+    for c in clauses(spread_prohibitions(text)):
         expanded = tokens(c)
         for i, t in enumerate(expanded):
             s = stem(t)
-            if s not in ACTION_STEMS:
+            if s not in ACTION_STEMS and s not in also:
                 continue
             window = expanded[max(0, i - 3): i]
-            neg = any(w in NEG for w in window) or ("do" in window and "not" in window)
+            neg = any(w in NEG for w in window) and "forget" not in window  # "don't forget to send it"
             hits.setdefault(s, set()).add("-" if neg else "+")
     return hits
 
@@ -288,6 +339,8 @@ def corrections(said):
     cl = clauses(said)
     for i, c in enumerate(cl):
         bare = " ".join(words(c))
+        if c.endswith("?") and bare in BARE:
+            continue  # "it's mainly Python, no?" asks for agreement
         if bare in BARE and not (bare == "sorry" and i == 0):
             if 0 < i < len(cl) - 1:
                 out.append({"before": trim_to(cl[i - 1], cl[i + 1]), "after": cl[i + 1], "marker": bare})
@@ -357,6 +410,7 @@ def protected(said, taken_back_clauses):
 # ---------- the check ----------
 
 def check(said, brief, context=""):
+    brief = LIST_NUMBER.sub("", brief)
     findings = []
     notes = []
     corr = corrections(said)
@@ -375,6 +429,9 @@ def check(said, brief, context=""):
     # exact values
     for tok in sorted(kept_exact):
         if not present(tok, brief):
+            if tok[0] == "name" and (fixed := respelled(tok[1], brief, said + " " + context)):
+                notes.append({"type": "name_respelled", "said": tok[1], "brief": fixed})
+                continue
             findings.append({"type": "missing", "kind": tok[0], "value": tok[1]})
     for tok in sorted(taken_back):
         if present(tok, brief):
@@ -397,29 +454,41 @@ def check(said, brief, context=""):
             findings.append({"type": "unit_changed", "value": num, "said": unit, "brief": other})
         else:
             notes.append({"type": "unit_dropped", "value": num, "said": unit})
-    brief_segs = segments(spoken_numbers(brief))
+    # moved: in the brief the number sits with another number's subject and not with its own
+    owned = []
     for seg in segments(spoken_numbers(kept_text)):
-        subj = subject_stems(re.sub(r"\d+(?:[.,:]\d+)*", " ", seg))
-        if not subj:
+        nums = {n for n, _ in quantities(seg)}
+        if nums:
+            owned.append((seg, nums, subject_stems(re.sub(r"\d+(?:[.,:]\d+)*", " ", seg))))
+    brief_segs = [({n for n, _ in quantities(b)}, subject_stems(b)) for b in segments(spoken_numbers(brief))]
+    for i, (seg, nums, subj) in enumerate(owned):
+        rest = [(n, st) for j, (_, n, st) in enumerate(owned) if j != i]
+        own = subj - set().union(*(st for _, st in rest))   # "gets" in every part names no subject
+        if not own:
             continue
-        for num, _ in quantities(seg):
-            homes = [subject_stems(s) for s in brief_segs if any(n == num for n, _ in quantities(s))]
-            if homes and not any(subj & h for h in homes):
+        for num in sorted(nums):
+            theirs = set().union(*(st for n, st in rest if num not in n)) - subj
+            homes = [st for n, st in brief_segs if num in n]
+            if homes and not any(own & h for h in homes) and any(theirs & h for h in homes):
                 findings.append({"type": "value_moved", "value": num, "said_with": seg})
 
     # do / don't
-    said_pol = polarity_hits(kept_text)
-    brief_pol = polarity_hits(QUOTED.sub(" ", brief))  # quoted text is named, not asked for
+    asked = QUOTED.sub(" ", brief)  # quoted text is named, not asked for
+    verbs = {**negated_verbs(kept_text), **negated_verbs(asked), **ACTION_STEMS}
+    said_pol = polarity_hits(kept_text, verbs)
+    brief_pol = polarity_hits(asked, verbs)
     for s, pols in sorted(said_pol.items()):
         b = brief_pol.get(s)
         if b and not (pols & b):
-            findings.append({"type": "negation_flipped", "action": ACTION_STEMS[s],
+            findings.append({"type": "negation_flipped", "action": verbs[s],
                              "said": "do not" if pols == {"-"} else "do",
                              "brief": "do not" if b == {"-"} else "do"})
     context_pol = polarity_hits(context) if context else {}
+    commands = {stem(v) for v in COMMAND.findall(asked)}
     for s, pols in sorted(brief_pol.items()):
-        if "+" in pols and s not in said_pol and s in context_pol:
-            findings.append({"type": "context_action", "action": ACTION_STEMS[s]})
+        # "the LinkedIn post" names a thing, "then post it" asks for an action
+        if "+" in pols and s not in said_pol and s in context_pol and s in commands:
+            findings.append({"type": "context_action", "action": verbs[s]})
 
     # keep / leave / don't touch
     brief_stems = content_stems(brief)
@@ -440,35 +509,32 @@ def check(said, brief, context=""):
                              "brief": homes[0]})
 
     # order and stop points
-    if ORDER_RE.search(kept_text):
-        steps = []
-        for c in clauses(kept_text):
-            low = c.lower().strip(" .!?")
-            if (re.search(r"\bfirst$", low) or PROTECT_RE.search(c)
-                    or any(t in NEG for t in tokens(c))):
-                continue
-            st = content_stems(c)
-            if st:
-                steps.append((c, st))
-        btoks = [stem(t) for t in tokens(brief)]
-        positions = []
-        for i, (c, st) in enumerate(steps):
-            others = set().union(*(s for j, (_, s) in enumerate(steps) if j != i)) if len(steps) > 1 else set()
-            own = (st - others) or st
-            idx = [k for k, t in enumerate(btoks) if t in own]
-            if idx:
-                positions.append((min(idx), c))
-        for (a, ca), (b, cb) in zip(positions, positions[1:]):
-            if b < a:
-                findings.append({"type": "order_changed", "said_first": ca, "said_then": cb})
+    def home(stems):
+        """Index of the brief clause that shares most with a step, None when none does."""
+        score = [len(stems & content_stems(c)) for c in brief_clauses]
+        return score.index(max(score)) if score and max(score) else None
+
+    prev, follows = None, False
+    for c in (step for c in clauses(kept_text) for step in re.split(r"\s+(?=(?:and\s+)?(?:then|after that)\b)", c)):
+        follows = follows or bool(THEN_RE.search(c))
+        st = content_stems(THEN_RE.sub("", c))
+        if not st or PROTECT_RE.search(c) or any(t in NEG for t in tokens(c)):
+            continue
+        if follows and prev and not CONDITION.search(prev[0]):   # "if I say ok, then send it" sets no order
+            before, after = home(prev[1] - st), home(st - prev[1])
+            if before is not None and after is not None and after < before:
+                findings.append({"type": "order_changed", "said_first": prev[0], "said_then": c})
                 break
+        prev, follows = (c, st), False
     for c in clauses(kept_text):
         if re.search(r"\w\s+first[.!?]?$", c.strip(), re.I):
             if not re.search(r"\b(first|stop|before|then wait|wait for)\b", brief, re.I):
                 findings.append({"type": "stop_point_dropped", "said": c.strip()})
 
     # corrections
-    for c in corr:
+    for n, c in enumerate(corr):
+        if any(c["after"] in later["before"] for later in corr[n + 1:]):
+            continue  # corrected again: "make that 2 seconds, no, half a second"
         after_stems = content_stems(c["after"])
         after_exact = exact_tokens(c["after"]) | {n for n in said_names if present(n, c["after"])}
         hit = (after_stems & brief_stems) or any(present(t, brief) for t in after_exact)

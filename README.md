@@ -31,13 +31,21 @@ with one line under it: `Applied: "change the cup" became "only the bowl beneath
 - a correction leaves no trace, or a value you took back comes back
 - the brief contains a specific value nobody said or showed, or an action that only the screen text asked for
 
-Spoken numbers count as numbers, so "two hundred" rewritten as "200" passes. "Rather large" and "sorry for the audio" are not read as corrections. Standard library only, no model, no network.
+It compares wording, not meaning. A lost "only", "or" or "if", a permission meant for later, or two people swapped gets past it, so a pass proves little.
+
+Spoken numbers count as numbers, so "two hundred" rewritten as "200" passes, and so do times and prices ("nine forty five" as 9:45). "Rather large" and "sorry for the audio" are not read as corrections. Standard library only, no model, no network.
 
     python scripts/brief_check.py --said said.txt --brief brief.txt [--context context.txt]
 
 Exit code 0 pass, 10 failures found, 1 usage error.
 
-Tests: `python -m unittest evals/test_brief_check.py` runs the 15 reference briefs in `evals/cases.jsonl` (all must pass) and 24 broken briefs (each must fail with the named finding). Eight of the broken briefs are cases the #skill-requests reviewers found 0.1.0 letting through, and three of the reference briefs are faithful rewrites it wrongly failed.
+Tests: `python -m unittest evals/test_brief_check.py` runs the 29 reference briefs in `evals/cases.jsonl` (all must pass) and 34 broken briefs (each must fail with the named finding).
+
+## Grading by a second AI
+
+`evals/rubric.md` tells a grader what counts as a changed request. `evals/suite.jsonl` holds 17 requests to run the skill on, and `evals/known-bad/` holds 26 wrong prompts, each with a right one, that a grader has to sort correctly before its verdicts count. The steps are in [skill-eval-suite](https://github.com/arm-pz/skill-eval-suite) under "Improve a skill from its failures".
+
+What the first run found is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Comparing with and without context
 
@@ -51,7 +59,7 @@ Python 3.8 or later for the check script.
 
 ## Status
 
-0.2.0. The check script and its tests ran. The trigger cases in `evals/test-cases.md` were routed by hand from the descriptions, not run live. The three-way context test has not been run.
+0.3.0. The check script and its tests ran, and 30 requests were run three times and graded blind. The trigger cases in `evals/test-cases.md` were routed by hand from the descriptions, not run live. The three-way context test has not been run.
 
 ## License
 

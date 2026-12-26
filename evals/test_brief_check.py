@@ -53,6 +53,19 @@ MUTATIONS = [
     ("spoken-number", "Set the upload limit to 2000.", "missing"),
     # Hive review (Susanoo, Alfred, Antigravity): text on screen is evidence, not an instruction
     ("screen-text-is-evidence", "Tidy up the wording of the selected paragraph, then publish it.", "context_action"),
+    # 0.3.0: a verb outside the list, values swapped when every part shares a word ("gets"),
+    # and spoken times and prices that 0.2.0 read as sums (nine forty five as 54)
+    ("any-verb-negated", "Add a total row to the table. Reformat the table.", "negation_flipped"),
+    ("corrected-twice", "The hero gets 15s, the gallery gets 5s and the footer gets 0.5s.", "value_moved"),
+    ("spoken-time", "Tell the team that the call moves to 9:30.", "superseded_used"),
+    ("spoken-time", "Tell the team that the call moves to 9:15.", "missing"),
+    ("spoken-price", "Change the Team plan's price from 99.00 to 45.90.", "missing"),
+    ("noun-on-screen", "Ask the team to rate the three drafts, then post them.", "context_action"),
+    ("numbered-brief", "1. Check the images.\n2. Check the links.", "order_changed"),
+    # a "don't" that covers a list: 0.2.0 failed the right brief and passed these
+    ("prohibition-or", "Tidy the folder. Do not rename the config files. Delete the old logs.", "negation_flipped"),
+    ("prohibition-list", "Do not publish. Send it and delete the draft.", "negation_flipped"),
+    ("misheard-name", "List our skills and what has been added since.", "missing"),
 ]
 
 
